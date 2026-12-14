@@ -121,6 +121,9 @@ recorded at load time. Keep the Task checkout unchanged throughout a Run.
 
 `validation_rounds` lists each [validation round](episode-protocol.md#validation-rounds):
 its status, reward, failure, times and the feedback file the agent was shown.
+When an interrupted turn leaves a previous submission to score, `scored_round` names
+its round. Its trajectory is `validation/<round>/trajectory.json`. The episode's own
+`trajectory.json` still includes the interrupted turn.
 `segments` lists each solver Sandbox the agent worked in, since each turn after a round or a
 [move](episode-protocol.md#moves) runs in a new one, with how it began, its allocation, the
 snapshot it booted from and the agent's time it spent; time between segments is no one's.

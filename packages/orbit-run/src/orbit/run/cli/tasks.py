@@ -861,7 +861,11 @@ class _Retained:
                 request, partial(_attach_retained, handle, lock=self.lock, providers=providers)
             )
         return ReverificationProtocol(
-            solver, self.directory, self.lock.sandbox, timeouts=settings.timeouts
+            solver,
+            self.directory,
+            self.lock.sandbox,
+            scored_round=self.result.scored_round,
+            timeouts=settings.timeouts,
         )
 
 
