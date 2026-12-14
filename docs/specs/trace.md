@@ -112,9 +112,12 @@ failure information, and rewards exactly when verification still completed after
 Where a result becomes one number, as in an export for training, the agent's own outcome
 without rewards, such as `memory_exhausted`, counts as zero, since the agent failed the
 Task; any other result without rewards, such as an `env_error` or a `task_error`, has no
-score, since the environment or the Task failed. A result whose Run
+score. For example, a verifier timeout leaves the episode unscored. A result whose Run
 [skipped verification](episode-protocol.md#verify) has no score either, whatever its
 status: it has no rewards and records `verification_skipped`.
+
+Orbit rejects a score if the Task's content digest at scoring differs from the one
+recorded at load time. Keep the Task checkout unchanged throughout a Run.
 
 `validation_rounds` lists each [validation round](episode-protocol.md#validation-rounds):
 its status, reward, failure, times and the feedback file the agent was shown.
@@ -133,7 +136,8 @@ reuses an episode's completed result only when its Task, assets, image, agent an
 `concurrency`, `episode_retries` and `resume`, and the credential choices
 `agent.authentication` and `verification.agent.authentication`, which the RunLock records.
 A resumed Run with a larger count, or that switches between a subscription and an API key,
-runs only the missing episodes. Dirty assets disable reuse.
+runs only the missing episodes. Dirty assets disable reuse. A reused result must pass
+the same `--require-reportable` check as a new one.
 
 `episode_retries` (`--episode-retries N`) sets additional attempts for an incomplete
 episode, each in fresh Sandboxes with a new Gateway session and trajectory, keeping the
@@ -169,7 +173,7 @@ token_data = "none"            # or "exact"
   whatever parse issues it reports, so a run whose native logs matter asks for `debug`. A
   failed or interrupted conversion keeps them.
 - `transport_payloads = "debug"` may keep provider payloads under `logs/gateway/`.
-- `token_data = "exact"` accepts only an explicit upstream `orbit_token_data` object of
+- `token_data = "exact"` accepts only a non-streaming response's `orbit_token_data` object of
   observed token data, which moves into the linked ATIF step; malformed evidence fails
   conversion and stays under `logs/gateway/tokens/`.
 
