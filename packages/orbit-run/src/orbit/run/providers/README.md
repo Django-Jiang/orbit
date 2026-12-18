@@ -1,6 +1,7 @@
 # Providers
 
-Providers turn prepared Task images into Sandboxes. Orbit ships these backends:
+Providers turn prepared Task images into Sandboxes. For a private API,
+[install a Provider](../../../../../../docs/guides/provider.md). Orbit ships these backends:
 
 | Package | Backend | Prepared input |
 |---|---|---|

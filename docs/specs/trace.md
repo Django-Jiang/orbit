@@ -17,6 +17,10 @@ engine commit its RunLock records (`framework.commit`), and one whose shape the 
 engine does not accept is refused rather than reinterpreted with values that were never
 observed.
 
+For installed Providers, `framework.provider_packages` maps the selected Provider ids
+to their Python distributions and versions. These versions participate in episode reuse
+because a changed implementation can change the result even with the same Run settings.
+
 ## ATIF trajectory
 
 `trajectory.json` is a Harbor ATIF v1.8 document, checked against that schema before it

@@ -363,6 +363,8 @@ class FrameworkProvenance(BaseModel):
 
     version: str
     commit: str = Field(description="Engine git commit; 'unknown' is not acceptable in a report")
+    provider_packages: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    """Installed Provider id to distribution and version used for this episode."""
     schema_version: Literal[3] = SCHEMA_VERSION
 
 

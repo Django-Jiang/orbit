@@ -113,6 +113,7 @@ See [Provider capabilities](../../packages/orbit-run/src/orbit/run/providers/REA
 for the full list. For example, add `firecracker` after `docker:runc` for Tasks that need
 `perf`. Run `uv run orbit prepare TASK` to check selection and prepare the images.
 If none of the listed Providers can serve a Sandbox, Orbit explains why before preparation.
+For a private infrastructure API, [install a Provider](provider.md) in the Host environment.
 
 ## Before merging
 

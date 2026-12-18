@@ -1,0 +1,5 @@
+[sandbox]
+providers = ["lab"]
+
+[sandbox.external.lab]
+max_cpus = 1

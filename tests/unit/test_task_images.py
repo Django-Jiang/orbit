@@ -31,6 +31,7 @@ from orbit.core.taskspec import (
 from orbit.run.cli.tasks import _prepare_images
 from orbit.run.framework import QEMU_WINDOWS_PLATFORM, WindowsVmPlatform
 from orbit.run.harnesses.builtin import NopHarness
+from orbit.run.image_recipes import Recipe, RecipeProvider
 from orbit.run.protocol.episode_protocol import EpisodeProtocol
 from orbit.run.providers import ProviderRegistry
 from orbit.run.providers.fleet import FleetProvider
@@ -1011,6 +1012,42 @@ async def test_separate_verifier_reuses_complete_solver_image(write_task_repo) -
         await prepare_verifier_image(task, _Registry().providers[ImageKind.VM])
         is task.prepared_image
     )  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_private_image_stores_exchange_pinned_references(write_task_repo) -> None:  # type: ignore[no-untyped-def]
+    class Lab(_Provider):
+        name = "lab"
+        architecture = Arch.X86_64
+
+        async def prepare_recipe(self, recipe: Recipe) -> tuple[PreparedTaskImage, bool]:
+            assert recipe.reference == pinned
+            return remote, False
+
+    repository = write_task_repo(
+        "ale-tasks-verified",
+        config={
+            "environment": {"image": "ghcr.io/acme/image:1"},
+            "verifier": {"environment_mode": "separate", "environment": {"cpus": 1}},
+        },
+        dockerfile=None,
+    )
+    task = _classified(load_tasks(repository / "tasks/demo")[0], ImageKind.CONTAINER)
+    task.provider, task.verifier_provider = "docker:runc", "lab"
+    task.prepared_image = _prepared(ImageKind.CONTAINER, "external-ref")
+    pinned = task.prepared_image.resolved_reference
+    remote = task.prepared_image.model_copy(update={"runtime_ref": "lab-private"})
+    lab = Lab(ImageKind.CONTAINER)
+    assert isinstance(lab, RecipeProvider)
+    result = await prepare_verifier_image_result(task, lab)  # type: ignore[arg-type]
+    assert result is not None and result.role == "verifier" and result.image == remote
+    assert not LAYERED and not lab.inputs
+
+    task.provider, task.verifier_provider = "lab", "docker:runc"
+    task.prepared_image = remote
+    local = _Provider(ImageKind.CONTAINER)
+    await prepare_verifier_image_result(task, local)  # type: ignore[arg-type]
+    assert [image.reference for image in local.inputs] == [pinned]
 
 
 @pytest.mark.asyncio

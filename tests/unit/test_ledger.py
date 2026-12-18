@@ -91,6 +91,12 @@ class TestEpisodeIdentity:
     def test_a_different_configuration_is_different_work(self) -> None:
         assert identity(spec()) != identity(spec(), reuse_hash="sha256:bb")
 
+    def test_an_upgraded_provider_does_not_reuse_the_old_score(self) -> None:
+        assert identity(spec(), provider_packages={}) == identity(spec())
+        assert identity(spec(), provider_packages={"lab": "lab-node==1.0"}) != identity(
+            spec(), provider_packages={"lab": "lab-node==1.1"}
+        )
+
     def test_different_effective_resources_are_different_work(self) -> None:
         assert identity(spec(), resources_digest="sha256:aa") != identity(
             spec(), resources_digest="sha256:bb"

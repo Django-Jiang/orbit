@@ -19,7 +19,6 @@ import typer
 
 from orbit.core.config import SandboxConfig, load_run_config
 from orbit.core.errors import OrbitError, ProviderCapabilityError
-from orbit.core.sandbox import Provider
 from orbit.run import __version__
 from orbit.run.assets import (
     AssetSyncResult,
@@ -493,8 +492,7 @@ def gce_setup(
 #: names.
 _RETAINED_CONFIG = typer.Option(
     "--config",
-    help="Run configuration TOML, for the cluster cache holding the snapshots, the GCE "
-    "project holding the kept VMs and the Podman store",
+    help="Run configuration TOML with Provider settings, including installed Providers",
 )
 
 
@@ -561,39 +559,31 @@ async def _list_retained_sandboxes(
     none of the others'."""
     records: list[dict[str, object]] = []
     failures: list[str] = []
-    for name in RETAINING_PROVIDERS:
+    for name in _retaining_names(settings):
         if name == "fleet" and not os.environ.get("ORBIT_FLEET_URL"):
             continue  # no Fleet named here
         if name == "kubernetes" and (settings is None or settings.kubernetes is None):
             continue  # no Kubernetes cluster configured here
-        provider = provider_named(name, settings)
         try:
-            records.extend(await provider.list_retained())
+            async with provider_named(name, settings) as provider:
+                records.extend(await provider.list_retained())
         except OrbitError as error:
             failures.append(f"{name}: {error}")
-        finally:
-            await _close(provider)
     return sorted(records, key=lambda item: str(item["handle"])), failures
 
 
 async def _destroy_retained_sandbox(handle: str, settings: SandboxConfig | None = None) -> None:
     name, separator, _ = handle.partition(":")
-    if not separator or name not in RETAINING_PROVIDERS:
-        offered = ", ".join(f"'{provider}:'" for provider in RETAINING_PROVIDERS)
+    names = _retaining_names(settings)
+    if not separator or name not in names:
+        offered = ", ".join(f"'{provider}:'" for provider in names)
         raise ProviderCapabilityError(f"retained sandbox handle must start with {offered}")
-    provider = provider_named(name, settings)
-    try:
+    async with provider_named(name, settings) as provider:
         await provider.destroy_retained(handle)
-    finally:
-        await _close(provider)
 
 
-async def _close(provider: Provider) -> None:
-    """Close the Fleet's connections; other Providers hold none between calls."""
-    from orbit.run.providers.fleet import FleetProvider
-
-    if isinstance(provider, FleetProvider):
-        await provider.client.close()
+def _retaining_names(settings: SandboxConfig | None) -> tuple[str, ...]:
+    return RETAINING_PROVIDERS + (tuple(settings.external) if settings else ())
 
 
 def run_async[T](main: Coroutine[Any, Any, T]) -> T:
