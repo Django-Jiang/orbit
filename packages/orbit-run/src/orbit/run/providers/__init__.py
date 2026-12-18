@@ -14,7 +14,6 @@ import uuid
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AsyncExitStack
-from importlib.metadata import entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -27,7 +26,6 @@ from orbit.core.capability import (
     unmet,
 )
 from orbit.core.config import (
-    BUILTIN_PROVIDERS,
     CLUSTER_PROVIDERS,
     ClusterProviderConfig,
     DockerProviderConfig,
@@ -37,7 +35,7 @@ from orbit.core.config import (
     RunTimeouts,
     SandboxConfig,
 )
-from orbit.core.errors import ConfigError, OrbitError, ProviderCapabilityError, ProviderStartError
+from orbit.core.errors import ConfigError, ProviderCapabilityError, ProviderStartError
 from orbit.core.sandbox import (
     Provider,
     Sandbox,
@@ -76,7 +74,20 @@ __all__ = [
 
 #: Every Provider that can leave a sandbox behind. A retained sandbox outlives the run
 #: configuration that made it, so listing and destroying consult all of them.
-RETAINING_PROVIDERS = tuple(dict.fromkeys(name.partition(":")[0] for name in BUILTIN_PROVIDERS))
+RETAINING_PROVIDERS = (
+    "docker",
+    "podman",
+    "firecracker",
+    "qemu",
+    "gce",
+    "daytona",
+    "orchard",
+    "slurm",
+    "pbs",
+    "lsf",
+    "kubernetes",
+    "fleet",
+)
 
 #: The provider ids of the batch clusters, each of whose episodes runs in a job of its own,
 #: where its Provider starts its Sandboxes: none starts on the machine that dispatches them.
@@ -309,28 +320,6 @@ def episode_needs(task: Task, settings: RunConfig) -> tuple[SandboxNeeds, tuple[
     return solver, separate
 
 
-def _external(name: str, settings: SandboxConfig) -> tuple[Provider, str]:
-    """Load only an explicitly configured Host package, never code named by a Task."""
-    matches = entry_points(group="orbit.providers", name=name)
-    if not matches:
-        raise ConfigError(f"no installed orbit.providers entry point for {name!r}")
-    if len(matches) > 1:
-        raise ConfigError(f"multiple installed orbit.providers entry points for {name!r}")
-    entry = next(iter(matches))
-    try:
-        factory = entry.load()
-        provider = factory(**settings.external[name])
-        if not isinstance(provider, Provider) or provider.name != name or provider.id != name:
-            raise ConfigError(
-                f"the {name!r} factory must return a Provider with name and id {name!r}"
-            )
-    except OrbitError:
-        raise
-    except Exception as exc:
-        raise ConfigError(f"cannot load Provider {name!r}: {exc}") from exc
-    return provider, f"{entry.dist.name}=={entry.dist.version}"
-
-
 class ProviderRegistry:
     """The Run's Providers, each built from its settings when first asked for by its
     provider id, and the choice among them of the one that starts each Sandbox.
@@ -344,7 +333,6 @@ class ProviderRegistry:
         self.settings = settings
         self._instances: dict[str, Provider] = dict(instances)
         self._owned = AsyncExitStack()
-        self._packages: dict[str, str] = {}
         self._fleet: FleetClient | None = None
         #: The leaves whose preflight passed, each with the needs it passed for and the sets
         #: of container features a Sandbox of it was seen to have when it asked for them.
@@ -361,14 +349,6 @@ class ProviderRegistry:
     async def close(self) -> None:
         await self._owned.aclose()
 
-    def packages(self, task: Task) -> dict[str, str]:
-        """Installed implementations chosen for this Task's Sandboxes."""
-        return {
-            name: version
-            for name, version in self._packages.items()
-            if name in (task.provider, task.verifier_provider)
-        }
-
     def get(self, provider_id: str) -> Provider:
         """The Provider ``provider_id`` names, whether or not ``sandbox.providers`` does: a
         Sandbox kept earlier is reached through the Provider that kept it."""
@@ -380,9 +360,6 @@ class ProviderRegistry:
 
     def _build(self, provider_id: str) -> Provider:
         settings = self.settings.sandbox
-        if provider_id in settings.external:
-            provider, self._packages[provider_id] = _external(provider_id, settings)
-            return provider
         if provider_id == "fleet":
             from orbit.run.providers.fleet.provider import FleetProvider, fleet_client
 
@@ -645,8 +622,6 @@ def provider_named(name: str, settings: SandboxConfig | None = None) -> Provider
     configuration, decides who can list or destroy it. The Fleet is the one whose control
     plane ``$ORBIT_FLEET_URL`` names; a cluster's, the cache its configuration names.
     """
-    if settings is not None and name in settings.external:
-        return _external(name, settings)[0]
     if name == "docker":
         return leaf("docker:runc")
     if name == "podman":

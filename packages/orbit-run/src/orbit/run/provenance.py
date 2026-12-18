@@ -91,10 +91,8 @@ def _git_commit() -> str:
     return result.stdout.strip() if result.returncode == 0 else UNKNOWN_COMMIT
 
 
-def framework_provenance(provider_packages: dict[str, str] | None = None) -> FrameworkProvenance:
-    return FrameworkProvenance(
-        version=__version__, commit=_git_commit(), provider_packages=provider_packages or {}
-    )
+def framework_provenance() -> FrameworkProvenance:
+    return FrameworkProvenance(version=__version__, commit=_git_commit())
 
 
 def gateway_provenance(settings: RunConfig, *, observable: bool = True) -> GatewayProvenance:

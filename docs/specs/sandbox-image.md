@@ -367,11 +367,6 @@ for. A leaf's own rules beyond its profiles
 are asked at selection too, so a request that `create` would refuse is refused before the
 Run starts.
 
-An operator enables an installed Provider in `sandbox.external` in the Run configuration.
-Only that explicit declaration allows loading its Host code. A Task cannot enable a
-Provider. Installed Providers follow the same selection, Sandbox and retention contracts
-as shipped ones. See [installing a Provider](../guides/provider.md).
-
 The Run's `sandbox.providers` lists provider ids in order of preference. Each Sandbox, a
 solver and a separate verifier by its own needs, goes to the first Provider with a profile
 that serves it and no rule of its own against it. A snapshot verifier and its solver go

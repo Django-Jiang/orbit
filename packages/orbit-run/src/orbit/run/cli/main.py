@@ -492,7 +492,8 @@ def gce_setup(
 #: names.
 _RETAINED_CONFIG = typer.Option(
     "--config",
-    help="Run configuration TOML with Provider settings, including installed Providers",
+    help="Run configuration TOML, for the cluster cache holding the snapshots, the GCE "
+    "project holding the kept VMs and the Podman store",
 )
 
 
@@ -559,7 +560,7 @@ async def _list_retained_sandboxes(
     none of the others'."""
     records: list[dict[str, object]] = []
     failures: list[str] = []
-    for name in _retaining_names(settings):
+    for name in RETAINING_PROVIDERS:
         if name == "fleet" and not os.environ.get("ORBIT_FLEET_URL"):
             continue  # no Fleet named here
         if name == "kubernetes" and (settings is None or settings.kubernetes is None):
@@ -574,16 +575,11 @@ async def _list_retained_sandboxes(
 
 async def _destroy_retained_sandbox(handle: str, settings: SandboxConfig | None = None) -> None:
     name, separator, _ = handle.partition(":")
-    names = _retaining_names(settings)
-    if not separator or name not in names:
-        offered = ", ".join(f"'{provider}:'" for provider in names)
+    if not separator or name not in RETAINING_PROVIDERS:
+        offered = ", ".join(f"'{provider}:'" for provider in RETAINING_PROVIDERS)
         raise ProviderCapabilityError(f"retained sandbox handle must start with {offered}")
     async with provider_named(name, settings) as provider:
         await provider.destroy_retained(handle)
-
-
-def _retaining_names(settings: SandboxConfig | None) -> tuple[str, ...]:
-    return RETAINING_PROVIDERS + (tuple(settings.external) if settings else ())
 
 
 def run_async[T](main: Coroutine[Any, Any, T]) -> T:

@@ -72,7 +72,6 @@ def episode_identity(
     agent: str,
     seed: int,
     reuse_hash: str,
-    provider_packages: dict[str, str] | None = None,
     resources_digest: str = "",
     assets: TaskAssetObservation | None = None,
     resumed_from: ResumedFrom | None = None,
@@ -87,8 +86,6 @@ def episode_identity(
         "resources": resources_digest,
         "assets": asdict(assets) if assets is not None else None,
     }
-    if provider_packages:
-        fields["provider_packages"] = provider_packages
     if resumed_from is not None:
         # Continuing different episodes, or telling the agent something else, is different
         # work, even with the same Task.

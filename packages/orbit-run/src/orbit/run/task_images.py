@@ -394,8 +394,8 @@ async def prepare_verifier_image_result(
         if image is None:
             raise TaskDefinitionError("solver image must be prepared before verifier image")
         if task.verifier_provider != task.provider:
-            # A private runtime reference cannot cross stores. Reprepare from the
-            # solver's pinned declaration even if its Provider is no longer installed.
+            # A runtime reference cannot cross stores. Prepare the solver's pinned
+            # image in the verifier's store.
             if isinstance(provider, GceProvider):
                 return await _on_gce(_pinned(task, image), role, provider, solvers=True)
             if (

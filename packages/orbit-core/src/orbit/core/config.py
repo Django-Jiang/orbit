@@ -26,7 +26,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    JsonValue,
     PrivateAttr,
     ValidationError,
     field_validator,
@@ -41,7 +40,6 @@ from orbit.core.sandbox import DesktopResolution
 from orbit.core.taskspec import McpSource, SkillSource, TaskEnv, TaskSpec, env_problem
 
 __all__ = [
-    "BUILTIN_PROVIDERS",
     "CLUSTER_PROVIDERS",
     "GPU_MEMORY_MARGIN_MB",
     "AgentConfig",
@@ -65,6 +63,7 @@ __all__ = [
     "PBSProviderConfig",
     "PBSQueue",
     "PodmanProviderConfig",
+    "ProviderId",
     "RunConfig",
     "RunTimeouts",
     "SandboxConfig",
@@ -313,19 +312,23 @@ class SandboxRetentionConfig(BaseModel):
 #: holds every Sandbox of the episode.
 CLUSTER_PROVIDERS = ("slurm", "pbs", "lsf", "kubernetes")
 
-#: Shipped Providers. A Run can also name an installed Provider it explicitly configures.
-BUILTIN_PROVIDERS = (
+#: Every Provider a Run can select. A leaf starts the final Sandbox directly. A scheduler
+#: places the request on machines it manages.
+ProviderId = Literal[
     "docker:runc",
     "docker:gvisor",
     "podman:gvisor",
-    *CLUSTER_PROVIDERS,
+    "slurm",
+    "pbs",
+    "lsf",
+    "kubernetes",
     "qemu",
     "firecracker",
     "orchard",
     "gce",
     "fleet",
     "daytona",
-)
+]
 
 
 #: The device memory, in MiB, a GPU must have free beyond a shared Sandbox's need by default.
@@ -640,7 +643,7 @@ class SandboxConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    providers: tuple[str, ...] = ("docker:runc", "qemu", "orchard")
+    providers: tuple[ProviderId, ...] = ("docker:runc", "qemu", "orchard")
     """In order of preference: each Sandbox goes to the first one that serves its needs. The
     choice is by capability alone, never by load, so one configuration always chooses the
     same way; a scheduler's own leaves are its deployment's to configure."""
@@ -654,10 +657,6 @@ class SandboxConfig(BaseModel):
     daytona: DaytonaProviderConfig = DaytonaProviderConfig()
     gce: GceProviderConfig = GceProviderConfig()
     fleet: FleetConfig = FleetConfig()
-    external: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]*$")], dict[str, JsonValue]] = (
-        Field(default_factory=dict, exclude_if=lambda value: not value)
-    )
-    """Installed Providers enabled by the operator, with their non-secret factory options."""
 
     @property
     def cluster(self) -> ClusterProviderConfig | None:
@@ -680,7 +679,7 @@ class SandboxConfig(BaseModel):
 
     @field_validator("providers")
     @classmethod
-    def _one_of_each(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+    def _one_of_each(cls, values: tuple[ProviderId, ...]) -> tuple[ProviderId, ...]:
         if not values:
             raise ValueError("sandbox.providers names no Provider")
         if repeated := sorted({value for value in values if values.count(value) > 1}):
@@ -689,15 +688,6 @@ class SandboxConfig(BaseModel):
 
     @model_validator(mode="after")
     def _settings_have_their_provider(self) -> Self:
-        for name in self.external:
-            if any(name == builtin.partition(":")[0] for builtin in BUILTIN_PROVIDERS):
-                raise ValueError(f"sandbox.external.{name} conflicts with a built-in Provider")
-        for name in self.providers:
-            if name not in BUILTIN_PROVIDERS and name not in self.external:
-                raise ValueError(
-                    f"unknown Provider {name!r}, choose from {', '.join(BUILTIN_PROVIDERS)} "
-                    "or declare an installed Provider in sandbox.external"
-                )
         if set(self.providers) & set(CLUSTER_PROVIDERS) and len(self.providers) > 1:
             raise ValueError(
                 "a cluster's Provider runs each episode in a job of its own, so it is the "

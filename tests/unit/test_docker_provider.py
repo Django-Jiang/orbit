@@ -19,7 +19,7 @@ import time
 from ipaddress import IPv4Network
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from unittest.mock import AsyncMock
 
 import pytest
@@ -27,7 +27,7 @@ import pytest
 import orbit.run
 import orbit.run.providers.docker.provider as docker_provider
 from orbit.core.capability import GpuHold, GpuModel
-from orbit.core.config import BUILTIN_PROVIDERS
+from orbit.core.config import ProviderId
 from orbit.core.errors import (
     GuestUnreachableError,
     MemoryExhaustedError,
@@ -2009,7 +2009,7 @@ async def test_each_runtime_is_a_leaf_with_the_features_it_gives() -> None:
 
 
 def test_every_docker_runtime_is_a_provider_id_a_run_can_name() -> None:
-    named = {name for name in BUILTIN_PROVIDERS if name.startswith("docker:")}
+    named = {name for name in get_args(ProviderId) if name.startswith("docker:")}
     assert named == {f"docker:{runtime}" for runtime in RUNTIMES}
 
 

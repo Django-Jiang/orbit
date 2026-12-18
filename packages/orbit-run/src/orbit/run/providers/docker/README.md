@@ -21,7 +21,7 @@ any volume.
 
 A Docker leaf is Docker under one runtime, `docker:<runtime>`. Each entry of `RUNTIMES` in
 `docker/provider.py` holds all a leaf knows of its runtime; a runtime is added there and, as
-a provider id a Run may name, to `BUILTIN_PROVIDERS` in `orbit.core.config`, which a unit test
+a provider id a Run may name, to `ProviderId` in `orbit.core.config`, which a unit test
 checks. Every Docker leaf keeps the Provider name `docker` in its handles.
 
 Its preflight finds each runtime name the Run's Sandboxes need (everything its profiles

@@ -31,10 +31,11 @@ from orbit.core.taskspec import (
 from orbit.run.cli.tasks import _prepare_images
 from orbit.run.framework import QEMU_WINDOWS_PLATFORM, WindowsVmPlatform
 from orbit.run.harnesses.builtin import NopHarness
-from orbit.run.image_recipes import Recipe, RecipeProvider
+from orbit.run.image_recipes import Recipe
 from orbit.run.protocol.episode_protocol import EpisodeProtocol
 from orbit.run.providers import ProviderRegistry
 from orbit.run.providers.fleet import FleetProvider
+from orbit.run.providers.podman import PodmanProvider
 from orbit.run.sources import cache_root
 from orbit.run.task_images import (
     prepare_task_image,
@@ -1015,14 +1016,12 @@ async def test_separate_verifier_reuses_complete_solver_image(write_task_repo) -
 
 
 @pytest.mark.asyncio
-async def test_private_image_stores_exchange_pinned_references(write_task_repo) -> None:  # type: ignore[no-untyped-def]
-    class Lab(_Provider):
-        name = "lab"
-        architecture = Arch.X86_64
-
-        async def prepare_recipe(self, recipe: Recipe) -> tuple[PreparedTaskImage, bool]:
-            assert recipe.reference == pinned
-            return remote, False
+async def test_docker_and_podman_exchange_pinned_references(
+    write_task_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def prepare_recipe(recipe: Recipe) -> tuple[PreparedTaskImage, bool]:
+        assert recipe.reference == pinned
+        return remote, False
 
     repository = write_task_repo(
         "ale-tasks-verified",
@@ -1033,17 +1032,17 @@ async def test_private_image_stores_exchange_pinned_references(write_task_repo) 
         dockerfile=None,
     )
     task = _classified(load_tasks(repository / "tasks/demo")[0], ImageKind.CONTAINER)
-    task.provider, task.verifier_provider = "docker:runc", "lab"
+    podman = PodmanProvider()
+    monkeypatch.setattr(podman, "prepare_recipe", prepare_recipe)
+    task.provider, task.verifier_provider = "docker:runc", podman.id
     task.prepared_image = _prepared(ImageKind.CONTAINER, "external-ref")
     pinned = task.prepared_image.resolved_reference
-    remote = task.prepared_image.model_copy(update={"runtime_ref": "lab-private"})
-    lab = Lab(ImageKind.CONTAINER)
-    assert isinstance(lab, RecipeProvider)
-    result = await prepare_verifier_image_result(task, lab)  # type: ignore[arg-type]
+    remote = task.prepared_image.model_copy(update={"runtime_ref": "podman-private"})
+    result = await prepare_verifier_image_result(task, podman)
     assert result is not None and result.role == "verifier" and result.image == remote
-    assert not LAYERED and not lab.inputs
+    assert not LAYERED
 
-    task.provider, task.verifier_provider = "lab", "docker:runc"
+    task.provider, task.verifier_provider = podman.id, "docker:runc"
     task.prepared_image = remote
     local = _Provider(ImageKind.CONTAINER)
     await prepare_verifier_image_result(task, local)  # type: ignore[arg-type]

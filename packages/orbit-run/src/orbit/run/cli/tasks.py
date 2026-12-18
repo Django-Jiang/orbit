@@ -258,7 +258,6 @@ async def _run_one(
             agent_resources = task_agent_resources(task, settings, resolved.source)
             harness.validate_resources(agent_resources)
             inputs = ProvenanceInputs(
-                framework=framework_provenance(providers.packages(task)),
                 source=resolved.source,
                 agent=agent_provenance(
                     harness,
@@ -286,7 +285,6 @@ async def _run_one(
                 agent=f"{inputs.agent.harness}@{inputs.agent.version}",
                 seed=settings.seed,
                 reuse_hash=settings.reuse_hash,
-                provider_packages=inputs.framework.provider_packages,
                 resources_digest=agent_resources.digest,
                 assets=task.asset_observation,
                 resumed_from=resume.source if resume is not None else None,
@@ -527,7 +525,6 @@ async def _reverify(
                 continue
 
             inputs = ProvenanceInputs(
-                framework=framework_provenance(providers.packages(task)),
                 source=resolved.source,
                 agent=source_lock.agent,
                 gateway=source_lock.gateway,
@@ -547,7 +544,6 @@ async def _reverify(
                     agent=f"reverify-{source_result.episode_id}",
                     seed=source_lock.seed,
                     reuse_hash=settings.reuse_hash,
-                    provider_packages=inputs.framework.provider_packages,
                     assets=observed_assets,
                 ),
                 spec=task.spec,
@@ -753,7 +749,6 @@ async def _calibrate(reference: str, settings: RunConfig, runs_dir: Path) -> int
                 oracle = OracleHarness(case.name)
                 episode_id = f"{task_component(spec.name)}-{case.name}-{uuid.uuid4().hex[:8]}"
                 inputs = ProvenanceInputs(
-                    framework=framework_provenance(providers.packages(task)),
                     source=resolved.source,
                     agent=agent_provenance(oracle, "", settings, resources),
                     gateway=gateway_provenance(settings),
@@ -767,7 +762,6 @@ async def _calibrate(reference: str, settings: RunConfig, runs_dir: Path) -> int
                     agent=f"calibration-{case.name}@{oracle.version()}",
                     seed=settings.seed,
                     reuse_hash=settings.reuse_hash,
-                    provider_packages=inputs.framework.provider_packages,
                     assets=task.asset_observation,
                 )
                 ledger.queue_episode(

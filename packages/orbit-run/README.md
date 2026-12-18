@@ -19,7 +19,7 @@ CLI → Task loading/image preparation → Episode → EpisodeProtocol
 | `src/orbit/run/retained.py` | find, continue, save and reverify retained episodes |
 | `src/orbit/run/protocol/` | the episode protocol: phase ordering for one Task episode |
 | `src/orbit/run/protocol/provisioning.py` | solver and verifier Sandbox requests |
-| `src/orbit/run/providers/` | Sandbox backends and selection, including [installed Providers](../../docs/guides/provider.md) |
+| `src/orbit/run/providers/` | Sandbox backends and [Provider selection](src/orbit/run/providers/README.md) |
 | `src/orbit/run/image_recipes.py` | build inputs for Providers with their own Linux container store |
 | `src/orbit/run/harnesses/` | native agent adapters; see its local README |
 | `src/orbit/run/gateway/` | authenticated model routing, limits and Transport Trace; see its local README |
