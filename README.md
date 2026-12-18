@@ -6,7 +6,7 @@ From a terminal task to a desktop workflow or a multi-node GPU experiment, you d
 the working conditions and [what counts as success](docs/why-orbit.md#one-experiment).
 Orbit runs the agent, grades its work and records the evidence behind the score.
 
-[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Coming from Harbor](docs/why-orbit.md#coming-from-harbor) · [Documentation](docs/README.md)
+[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Coming from Harbor](docs/why-orbit.md#coming-from-harbor) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
 ## What happened to the run?
 

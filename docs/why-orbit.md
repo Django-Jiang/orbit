@@ -152,23 +152,27 @@ condition from a per-Sandbox memory cap. A complete record helps audit a result.
 It cannot make a model endpoint deterministic.
 
 <details>
-<summary>Two real runs with identical scores and different conditions</summary>
+<summary>Same machine, same score, different memory budgets</summary>
 
-We ran the Quickstart on two Linux x86-64 hosts using the same Task and engine
-revision. Each used two CPUs. Both repeated commands reused the completed solution.
+We ran the Quickstart solution twice on one Linux x86-64 host with Orbit
+`d9735e94`. We added a read of `/proc/meminfo` to the solution. Both runs
+requested two CPUs and 8 GiB, used Orbit's gVisor and blocked agent network
+access. The Task content digest matched. The prepared image digests differed.
 
-| Recorded observation | Host A | Host B |
+| Observation | `docker:gvisor` | `podman:gvisor` |
 |---|---|---|
-| Provider and runtime | `docker:gvisor`, `runsc` | `podman:gvisor`, `runsc` |
-| Solution and idle rewards | 1 and 0 | 1 and 0 |
-| Prepared image SHA-256 prefix | `f8c782e7ef9e` | `7b7a2f24c4df` |
+| Solution reward | 1 | 1 |
+| CPUs reported by `nproc` | 2 | 2 |
+| Memory visible to the solution | 8.11 GiB | 963.88 GiB |
 | Memory limit per Sandbox | Yes | No |
 
-The [allocation model](../packages/orbit-core/src/orbit/core/sandbox.py) omits
-`memory_limited` when true. A different digest alone cannot tell you which behavior
-changed. For a memory-intensive experiment, match the resource controls and inspect
-the image inputs before pooling results. This smoke test exercises the grading path
-without calling a model.
+[Docker](../packages/orbit-run/src/orbit/run/providers/docker/README.md#docker-on-gvisor)
+includes an allowance for gVisor. [Local Podman](../packages/orbit-run/src/orbit/run/providers/podman/README.md)
+shared the Host's memory. The [allocation](../packages/orbit-core/src/orbit/core/sandbox.py)
+records `memory_limited = false` in that case and omits the field when true.
+This probe measured visible limits, without attempting to exhaust memory. An agent
+that sizes a cache from available RAM could choose different strategies before
+writing a single answer.
 
 </details>
 

@@ -87,7 +87,9 @@ build. Check `newuidmap`, `newgidmap`, 65,536 subordinate IDs of each kind, `tc`
 `nsenter`, `/dev/fuse` and a local disk. With a network home, set
 `[sandbox.podman].store_dir` to a private local directory. GPUs also need CDI and a
 supported driver. Memory is shared (`memory_limited = false`). A surrounding job's cap
-can still apply. Use a dedicated allocation when competing memory use matters.
+can still apply. If each Sandbox needs its own memory limit, choose Docker with gVisor
+or a scheduler that enforces one per Sandbox. Check the allocation before combining
+results. [See the same Task on both Providers](../why-orbit.md#inspect-a-result).
 
 ## 3. Prove the choice
 
