@@ -15,27 +15,35 @@ A rollout is the recorded interaction that led to an outcome.
 
 ## One experiment
 
-Imagine a scheduling challenge. Fit as many meetings as possible into a day without
-double-booking anyone. The agent submits a calendar. The same experiment can test a
-one-shot solution or measure how much an agent improves with more time.
+**Keep the hard decisions in the Task. Make the rules for success public.**
+Suppose an agent must fit as many meetings as possible into a day without double-booking
+anyone. Give it everyone's availability. If two calendars schedule the same number of
+meetings and satisfy every constraint, both deserve the same score, even if neither
+matches the reference calendar.
 
-1. **Check the grader first.** Run a known solution, a partially correct calendar
-   and a malformed file. Use `orbit calibrate` to check the expected scores. A grader
-   that accepts everything can pass a reference-solution test alone.
+In Knossos, domain experts propose and review [Tasks](specs/task-quality-standard.md)
+alongside evidence from Orbit runs. A reviewer can ask whether the grader would accept
+that second calendar and check the answer against the exact Task revision.
+
+1. **Check the grader first.** Use `orbit calibrate` to test both valid calendars,
+   a schedule with a conflict and a malformed file against their expected scores.
 2. **Give useful feedback.** Let `validation/` explain the first conflict. Orbit
    saves the submission, runs validation away from the state the agent will resume,
    and returns the feedback. The agent can edit its calendar under the same time budget.
-3. **Keep the final test independent.** Use `tests/` to score the submission with
-   held-out constraints. With separate verification, a clean Sandbox receives the
-   declared calendar. Keep hidden cases out of the feedback. If validation uses
-   `tests/` itself, the score can reveal information about those cases.
+3. **Keep the final test independent.** Use private checks in `tests/` to enforce
+   the published rules. A separate verifier receives the calendar in a clean Sandbox.
+   Reusing `tests/` for validation can reveal hidden cases through the score.
 4. **Read the outcome.** A completed final turn can do worse than its previous draft.
    Orbit grades that final work. If a later turn is interrupted and Orbit restores an
    earlier submission, `scored_round` identifies what was actually graded.
 
-The same pattern works for a GPU kernel. Validate correctness on public inputs, grade
-held-out inputs on a specified GPU, and keep speed and correctness as separate rewards.
-The researcher still has to design a sound measurement and control noise.
+**What stays consistent when you switch agents or machines?** Claude Code and Codex
+use different tools and logs. Their [Harnesses](specs/autonomous-harness.md) follow
+the same episode lifecycle and turn native logs and failures into comparable records.
+Each [Provider](specs/sandbox-image.md#provider-selection) must enforce the requested
+network policy or refuse the Task. The same grader can use
+[`orbit-verify`](../packages/orbit-verify/README.md) to check either calendar and
+explain exactly where it lost points.
 
 <details>
 <summary>How to implement the feedback loop</summary>

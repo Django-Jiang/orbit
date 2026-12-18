@@ -2,9 +2,9 @@
 
 **Agent evaluation and rollout infrastructure for Agents’ Last Exam and the OpenRSI Index.**
 
-Orbit runs an agent on a machine you specify, grades the work it leaves behind, and
-records the evidence behind the score. Use it for a terminal task, a desktop workflow,
-or a multi-node GPU experiment that spans several cluster allocations.
+From a terminal task to a desktop workflow or a multi-node GPU experiment, you define
+the working conditions and [what counts as success](docs/why-orbit.md#one-experiment).
+Orbit runs the agent, grades its work and records the evidence behind the score.
 
 [Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Coming from Harbor](docs/why-orbit.md#coming-from-harbor) · [Documentation](docs/README.md)
 
