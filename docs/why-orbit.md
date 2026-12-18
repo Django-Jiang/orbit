@@ -152,27 +152,26 @@ condition from a per-Sandbox memory cap. A complete record helps audit a result.
 It cannot make a model endpoint deterministic.
 
 <details>
-<summary>Same machine, same score, different memory budgets</summary>
+<summary>Why the same score can hide different experiments</summary>
 
-We ran the Quickstart solution twice on one Linux x86-64 host with Orbit
-`d9735e94`. We added a read of `/proc/meminfo` to the solution. Both runs
-requested two CPUs and 8 GiB, used Orbit's gVisor and blocked agent network
-access. The Task content digest matched. The prepared image digests differed.
+In [Anthropic's Terminal-Bench 2.0 study](https://www.anthropic.com/research/infrastructure-noise),
+scores differed by six percentage points across six resource settings with the
+model, Harness and Tasks fixed. Extra headroom first reduced infrastructure
+failures. With more room, agents could also use strategies that previously failed.
+A resource request, a guaranteed allocation and a hard limit answer different
+questions. Report the limits and failure rates alongside the score.
 
-| Observation | `docker:gvisor` | `podman:gvisor` |
-|---|---|---|
-| Solution reward | 1 | 1 |
-| CPUs reported by `nproc` | 2 | 2 |
-| Memory visible to the solution | 8.11 GiB | 963.88 GiB |
-| Memory limit per Sandbox | Yes | No |
+We checked a narrower question in Orbit. On one Linux machine, we added a read of
+`/proc/meminfo` to the Quickstart solution. The same Task requested two CPUs and
+8 GiB on both runs and earned 1 both times. Local Podman used to show the Host's
+503.86 GiB. With a private scope it showed 8.11 GiB, including
+[the gVisor allowance](../packages/orbit-run/src/orbit/run/providers/docker/README.md#docker-on-gvisor).
 
-[Docker](../packages/orbit-run/src/orbit/run/providers/docker/README.md#docker-on-gvisor)
-includes an allowance for gVisor. [Local Podman](../packages/orbit-run/src/orbit/run/providers/podman/README.md)
-shared the Host's memory. The [allocation](../packages/orbit-core/src/orbit/core/sandbox.py)
-records `memory_limited = false` in that case and omits the field when true.
-This probe measured visible limits, without attempting to exhaust memory. An agent
-that sizes a cache from available RAM could choose different strategies before
-writing a single answer.
+We also [applied memory pressure](../tests/conformance/test_provider_podman.py).
+A process trying to allocate 1.5 GiB in a 1 GiB Sandbox was killed. Both that
+Sandbox and its 2 GiB neighbor remained responsive. Only the first recorded an
+out-of-memory kill. This checks enforcement. Measuring the effect on an agent's
+score requires repeated trials.
 
 </details>
 

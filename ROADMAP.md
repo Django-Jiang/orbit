@@ -7,34 +7,29 @@ OpenRSI Index and private research.
 These are proposed priorities. The [documentation](docs/README.md) describes what
 ships today.
 
-## 1. Make comparisons trustworthy
+## 1. Make a site's results independently checkable
 
-Start with a small experiment a researcher can run locally and a lab can repeat
-behind its firewall with its own scheduler, model endpoint and private Tasks.
-Keep the Task and grader fixed. Change one thing at a time.
+Orbit already records [what ran](docs/specs/trace.md) and tests Providers against
+[a shared contract](packages/orbit-core/src/orbit/core/testkit/provider.py).
+The next step is to make those checks easy to repeat on a lab's own deployment.
 
-- **Check the site.** Run the same reference solution, idle agent and interrupted
-  episode across Providers and Harnesses. Test network restrictions, hidden tests,
-  resource limits, recovery and cleanup. Show which conditions the site can enforce
-  before a batch starts. Refuse unmet requirements.
-- **Explain differences.** Compare [RunLocks and traces](docs/specs/trace.md).
-  Show changes in images, enforced limits, tools, model revisions, budgets and
-  grading. Flag unknowns. An 8 GiB request can mean a private limit on one machine
-  and shared memory on another. Keep those results separate.
-- **Measure uncertainty.** Pair results by Task across
-  [repeated trials](https://www.anthropic.com/research/demystifying-evals-for-ai-agents). Report
-  missing grades, retries, cost, elapsed time and uncertainty alongside the score.
-  Count a retried episode once. Make each benchmark's scoring policy explicit.
+- **Qualify a site.** Package a few public Tasks with known outcomes. Exercise
+  network isolation, hidden grading, memory pressure and interrupted runs on the
+  intended machines. Point the same checks at the lab's scheduler and model server.
+  The lab can keep its Tasks, credentials and traces inside its network.
+- **Explain what changed.** Compare two sets of RunLocks. Flag differences in
+  images, runtime, enforced limits, tools and grader revisions, including facts
+  that cannot be verified. A deliberate change to a memory cap should show up
+  [even when the score stays the same](docs/why-orbit.md#inspect-a-result).
+- **Make results easy to consume.** Demonstrate an external notebook or CI job
+  reading one row per episode, with links to attempts, costs and missing grades.
+  Count retries separately from new trials. Leave scoring policy, uncertainty
+  estimates and release thresholds to the benchmark or lab.
 
-The first milestone is a comparison that runs entirely inside a lab. Its CI can
-flag a regression and link it to the underlying episodes. A researcher can share
-the comparison without publishing prompts, screenshots or private tests. A change
-in [resource limits](https://www.anthropic.com/research/infrastructure-noise)
-should be visible [even when scores match](docs/why-orbit.md#inspect-a-result).
-
-Revisit rootless Podman with gVisor as the Linux default once it enforces memory
-per Sandbox, works on Fleet Nodes and passes the same checks on fresh workstations
-and managed servers. Measure setup time and how often an administrator has to help.
+A useful first experiment would hold the model, Harness and Tasks fixed, vary
+memory on each Provider, then compare Providers at matched limits. Report
+infrastructure failures separately from scores across repeated trials. Measure
+setup effort on clean machines before changing the default Linux runtime.
 
 ## 2. Run real desktop experiments
 
