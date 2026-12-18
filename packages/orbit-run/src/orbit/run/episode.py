@@ -461,6 +461,11 @@ class _Lease:
                 await self._finalize(entry, allow_retention=allow_retention)
             except RetentionFinalizationError as exc:
                 failure = failure or exc
+        # Release any entries left after a failed retention, preserving the first failure.
+        try:
+            await self.release_all()
+        except RetentionFinalizationError as exc:
+            failure = failure or exc
         if failure is not None:
             raise failure
 
@@ -1230,44 +1235,16 @@ async def run_episode(
     except HandedOff as handing_off:
         handed = handing_off
     except Exception as exc:  # every failure becomes a typed result, not a traceback
-        if isinstance(exc, SandboxHandOff):
-            # Only the agent's work goes on in a later process; a Sandbox its Provider could
-            # not hold anywhere else ends the episode.
-            exc = ProviderCapabilityError(
-                f"the Provider holds no Sandbox booted from snapshot {exc.handle} long enough "
-                "here, and only the agent's work goes on in the episode's next process"
-            )
-        if isinstance(exc, BudgetExceededError):
-            ctx.limit_termination = LimitTermination(
-                layer=exc.layer,  # type: ignore[arg-type]
-                name=exc.limit,
-                configured_value=exc.value,
-                observed_value=exc.observed_value,
-                reason=type(exc).__name__,
-            )
-        phase = _phase_of(exc, ctx.failure_phase)
-        status = status_for(exc, agents=_agents_sandbox(task, ctx, phase))
-        if (exhausted := _exhausted(status, task.spec.resources)) is not None:
-            name, declared = exhausted
-            ctx.limit_termination = LimitTermination(
-                layer="sandbox", name=name, configured_value=declared, reason=type(exc).__name__
-            )
-        verdict = Verdict.failed(
-            status,
-            exc,
-            phase=phase,
-            message=redact(str(exc)),
-            rewards=ctx.stopped_rewards,
-            verification_skipped=skipped,
-        )
+        verdict = _protocol_failure(task, ctx, exc, redact, skipped=skipped)
+        assert verdict.failure is not None
         recording.execution.append(
             ExecutionFailure(
                 episode_id=episode_id,
-                phase=phase,
+                phase=verdict.failure.phase,
                 component="episode",
                 level="error",
-                error_type=type(exc).__name__,
-                message=redact(str(exc)),
+                error_type=verdict.failure.error_class,
+                message=verdict.failure.message,
             ),
             durable=True,
         )
@@ -1281,43 +1258,31 @@ async def run_episode(
             for opened in (session, egress):
                 if opened is not None:
                     session_registry.close(opened)
-        finalization_error: RetentionFinalizationError | None = None
         try:
             await lease.finalize(
                 allow_retention=verdict is not None
                 and verdict.status is not Status.TIMEOUT
                 and (verdict.status is Status.COMPLETED or not destroy_failed_sandboxes)
             )
+            if continuation is not None:
+                for item in continuation.sandbox_outcomes:
+                    if item.outcome == "not-destroyed":
+                        raise RetentionFinalizationError(
+                            item.reason
+                            or "a Sandbox of the episode's earlier process was not destroyed"
+                        )
         except RetentionFinalizationError as exc:
-            finalization_error = exc
-        try:
-            await lease.release_all()
-        except RetentionFinalizationError as exc:
-            finalization_error = finalization_error or exc
-        ctx.sandbox_outcomes = tuple(lease.outcomes)
-        sink.cleanup()
-        if finalization_error is None and continuation is not None:
-            # As one this process could not destroy, one an earlier process could not.
-            lost = next(
-                (item for item in continuation.sandbox_outcomes if item.outcome == "not-destroyed"),
-                None,
-            )
-            if lost is not None:
-                finalization_error = RetentionFinalizationError(
-                    lost.reason or "a Sandbox of the episode's earlier process was not destroyed"
+            if verdict is not None and verdict.status is Status.COMPLETED:
+                verdict = Verdict.failed(
+                    Status.ENV_ERROR,
+                    exc,
+                    phase="teardown",
+                    message=redact(str(exc)),
+                    verification_skipped=skipped,
                 )
-        if (
-            finalization_error is not None
-            and verdict is not None
-            and verdict.status is Status.COMPLETED
-        ):
-            verdict = Verdict.failed(
-                Status.ENV_ERROR,
-                finalization_error,
-                phase="teardown",
-                message=redact(str(finalization_error)),
-                verification_skipped=skipped,
-            )
+        finally:
+            ctx.sandbox_outcomes = tuple(lease.outcomes)
+            sink.cleanup()
 
     if handed is not None:
         # No result: the episode goes on, and its next process writes it.
@@ -1390,30 +1355,7 @@ async def run_episode(
             outcome=finalize_outcome,
         )
     )
-    record = ResultRecord(
-        episode_id=episode_id,
-        status=verdict.status,
-        rewards=verdict.rewards,
-        metrics=verdict.metrics,
-        failure=(
-            ResultFailureInfo(
-                error_type=verdict.failure.error_class,
-                message=verdict.failure.message,
-                phase=verdict.failure.phase,
-            )
-            if verdict.failure is not None
-            else None
-        ),
-        started_at=started_at,
-        finished_at=finished_at,
-        phases=tuple(ctx.phases),
-        sandboxes=tuple(lease.outcomes),
-        continuation=ctx.agent_run.continuation if ctx.agent_run is not None else None,
-        validation_rounds=tuple(ctx.validation_rounds),
-        scored_round=ctx.scored_round,
-        segments=tuple(ctx.segments),
-        verification_skipped=verdict.verification_skipped,
-    )
+    record = _result_record(ctx, verdict, started_at=started_at, finished_at=finished_at)
     recording.write_result(record)
     recording.execution.append(
         PhaseFinished(
@@ -1438,6 +1380,70 @@ async def run_episode(
         duration_sec=duration,
         record=record,
         lock=lock,
+    )
+
+
+def _protocol_failure(
+    task: Task, ctx: EpisodeContext, exc: Exception, redact: Redactor, *, skipped: bool
+) -> Verdict:
+    if isinstance(exc, SandboxHandOff):
+        # Only the agent's work goes on in a later process; a Sandbox its Provider could
+        # not hold anywhere else ends the episode.
+        exc = ProviderCapabilityError(
+            f"the Provider holds no Sandbox booted from snapshot {exc.handle} long enough "
+            "here, and only the agent's work goes on in the episode's next process"
+        )
+    if isinstance(exc, BudgetExceededError):
+        ctx.limit_termination = LimitTermination(
+            layer=exc.layer,  # type: ignore[arg-type]
+            name=exc.limit,
+            configured_value=exc.value,
+            observed_value=exc.observed_value,
+            reason=type(exc).__name__,
+        )
+    phase = _phase_of(exc, ctx.failure_phase)
+    status = status_for(exc, agents=_agents_sandbox(task, ctx, phase))
+    if (exhausted := _exhausted(status, task.spec.resources)) is not None:
+        name, declared = exhausted
+        ctx.limit_termination = LimitTermination(
+            layer="sandbox", name=name, configured_value=declared, reason=type(exc).__name__
+        )
+    return Verdict.failed(
+        status,
+        exc,
+        phase=phase,
+        message=redact(str(exc)),
+        rewards=ctx.stopped_rewards,
+        verification_skipped=skipped,
+    )
+
+
+def _result_record(
+    ctx: EpisodeContext, verdict: Verdict, *, started_at: datetime, finished_at: datetime
+) -> ResultRecord:
+    return ResultRecord(
+        episode_id=ctx.episode_id,
+        status=verdict.status,
+        rewards=verdict.rewards,
+        metrics=verdict.metrics,
+        failure=(
+            ResultFailureInfo(
+                error_type=verdict.failure.error_class,
+                message=verdict.failure.message,
+                phase=verdict.failure.phase,
+            )
+            if verdict.failure is not None
+            else None
+        ),
+        started_at=started_at,
+        finished_at=finished_at,
+        phases=tuple(ctx.phases),
+        sandboxes=ctx.sandbox_outcomes,
+        continuation=ctx.agent_run.continuation if ctx.agent_run is not None else None,
+        validation_rounds=tuple(ctx.validation_rounds),
+        scored_round=ctx.scored_round,
+        segments=tuple(ctx.segments),
+        verification_skipped=verdict.verification_skipped,
     )
 
 

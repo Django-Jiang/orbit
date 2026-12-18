@@ -868,44 +868,15 @@ class EpisodeProtocol:
                 if ctx.agent_stop is not None and isinstance(error, Exception):
                     raise ctx.agent_stop from error
                 raise
-            sandbox = solver.sandbox
-            verifier: Sandbox | None = None
-
-            async def verify() -> dict[str, float]:
-                nonlocal verifier
-                if mode is VerificationMode.SHARED:
-                    return await self._verify(task, ctx, sandbox)
-                separate = mode is VerificationMode.SEPARATE
-                views: tuple[str, ...] = ()
-                if viewed:
-                    assert handle is not None
-                    verifier, views = await self._viewing(
-                        ctx,
-                        handle,
-                        viewed,
-                        ctx.artifacts,
-                        lambda views: self._provision_verifier(
-                            ctx, volumes_from=handle if views else None, image=solver.image
-                        ),
-                    )
-                else:
-                    # A snapshot verifier has the agent's whole disk already: nothing is
-                    # restored.
-                    verifier = await self._provision_verifier(
-                        ctx, snapshot=None if separate else handle, image=solver.image
-                    )
-                if separate:
-                    await ctx.artifacts.restore(verifier)
-                    await self._prune_views(ctx, verifier, views)
-                return await self._verify(task, ctx, verifier)
-
-            # A solver that was not saved goes, as its retention says, before a verifier of
-            # its own boots.
-            unsaved = handle is None and mode is not VerificationMode.SHARED
             self._record_progress(ctx, budget, "verifying", solver)
             try:
                 rewards = await self._verify_then_release(
-                    ctx, verify, lambda: verifier, solver=sandbox if unsaved else None
+                    task,
+                    ctx,
+                    solver=solver.sandbox,
+                    snapshot=handle,
+                    viewed=viewed,
+                    image=solver.image,
                 )
             except Exception as error:
                 if ctx.agent_stop is None:
@@ -1227,20 +1198,56 @@ class EpisodeProtocol:
 
     async def _verify_then_release(
         self,
+        task: Task,
         ctx: EpisodeContext,
-        verify: Callable[[], Awaitable[dict[str, float]]],
-        verifier: Callable[[], Sandbox | None],
         *,
         solver: Sandbox | None = None,
+        snapshot: str | SolverSnapshot | None = None,
+        viewed: tuple[str, ...] = (),
+        image: PreparedTaskImage | None = None,
     ) -> dict[str, float]:
-        """Return the rewards ``verify`` gives within the verifier's limit, releasing the
-        ``solver`` first, where given, and the ``verifier`` it booted, if any, once it ends.
+        """Score a live solver or a saved submission. Only provisioning and scoring count
+        against the verifier's limit. A slow release must not spend its budget."""
+        mode = ctx.spec.verify.environment_mode
+        retained = snapshot if isinstance(snapshot, SolverSnapshot) else None
+        handle = snapshot.handle if isinstance(snapshot, SolverSnapshot) else snapshot
+        verifier: Sandbox | None = None
 
-        Both releases are the verifier's but outside its limit, since a Provider may take a
-        minute to destroy a Sandbox. Like teardown, they have no limit of their own, so a
-        guest or Provider that stops answering leaves the episode waiting for a person rather
-        than Orbit giving up on its Sandbox.
-        """
+        async def verify() -> dict[str, float]:
+            nonlocal verifier
+            if mode is VerificationMode.SHARED and solver is not None:
+                return await self._verify(task, ctx, solver)
+            if mode is VerificationMode.SEPARATE:
+                views = viewed
+                if retained is not None:
+                    views = await self._read_snapshot(ctx, retained)
+                if views and retained is None:
+                    assert handle is not None
+                    verifier, views = await self._viewing(
+                        ctx,
+                        handle,
+                        views,
+                        ctx.artifacts,
+                        lambda mounted: self._provision_verifier(
+                            ctx, volumes_from=handle if mounted else None, image=image
+                        ),
+                    )
+                else:
+                    verifier = await self._provision_verifier(
+                        ctx, volumes_from=handle if views else None, image=image
+                    )
+                await ctx.artifacts.restore(verifier)
+                await self._prune_views(ctx, verifier, views)
+            else:
+                # A snapshot already holds the whole submission, including its artifacts.
+                verifier = await self._provision_verifier(ctx, snapshot=handle, image=image)
+                if retained is not None:
+                    await _require_snapshot_episode(
+                        verifier, ctx.spec.os, retained.handle, retained.episode_id
+                    )
+                    ctx.home = verifier.agent_home
+                    await self._capture_solver_evidence(ctx, verifier)
+            return await self._verify(task, ctx, verifier)
 
         async def release(sandbox: Sandbox) -> None:
             with self._traced(ctx, Phase.VERIFY):
@@ -1248,18 +1255,42 @@ class EpisodeProtocol:
                 await ctx.sandboxes.release(sandbox)
 
         try:
-            if solver is not None:
+            if solver is not None and handle is None and mode is not VerificationMode.SHARED:
                 await release(solver)
             try:
                 return await self._with_deadline(
                     ctx, Phase.VERIFY, self._verify_timeout(ctx), verify()
                 )
             finally:
-                if (booted := verifier()) is not None:
-                    await release(booted)
+                if verifier is not None:
+                    await release(verifier)
         except Exception:
             ctx.failure_phase = Phase.VERIFY
             raise
+
+    async def _read_snapshot(self, ctx: EpisodeContext, source: SolverSnapshot) -> tuple[str, ...]:
+        """Capture, for a separate verifier, what a solver's snapshot holds, from a Sandbox
+        booted from it: the declared artifacts, but for the volumes the verifier mounts views
+        of, which it returns."""
+        # Not the verifier: the RunLock records the one of the verifier's image.
+        reader = await ctx.sandboxes.acquire(self._verifier_request(ctx, snapshot=source.handle))
+        try:
+            await _require_snapshot_episode(reader, ctx.spec.os, source.handle, source.episode_id)
+            ctx.home = reader.agent_home
+            viewed = (
+                reader.volumes
+                if reader.volumes
+                and await ctx.sandboxes.serves_views(
+                    reader,
+                    self._verifier_request(ctx, volumes_from=source.handle),
+                    saved=True,
+                )
+                else ()
+            )
+            await self._capture_solver_evidence(ctx, reader, viewed=viewed)
+        finally:
+            await ctx.sandboxes.release(reader)
+        return viewed
 
     async def _setup(self, task: Task, ctx: EpisodeContext, sandbox: Sandbox) -> None:
         """Stage what the task declared, then run its own preparation.
@@ -3638,7 +3669,12 @@ class ReverificationProtocol(EpisodeProtocol):
     async def run(self, task: Task, ctx: EpisodeContext) -> Verdict:
         copy_trajectory(self.source_run_dir, ctx.run_dir, scored_round=self.scored_round)
         if isinstance(self.solver, SolverSnapshot):
-            return await self._from_snapshot(task, ctx, self.solver)
+            ctx.started_image = ctx.prepared_image
+            ctx.resolved_image = self.solver.resolved_image
+            ctx.resource_allocation = self.solver.allocation
+            ctx.sandbox_identity = self.sandbox_identity
+            ctx.verified_rewards = await self._verify_then_release(task, ctx, snapshot=self.solver)
+            return Verdict.completed(await task.score(ctx), metrics=ctx.metrics)
         # Reconnected for this episode: a shared verifier's relay presents its egress session.
         solver = await self.solver.attach(
             self.solver.request.model_copy(update=_network(ctx, self.solver.request.network))
@@ -3653,12 +3689,7 @@ class ReverificationProtocol(EpisodeProtocol):
         if ctx.spec.verify.environment_mode is VerificationMode.SHARED:
             try:
                 await self._capture_solver_evidence(ctx, solver)
-                rewards = await self._with_deadline(
-                    ctx,
-                    Phase.VERIFY,
-                    self._verify_timeout(ctx),
-                    self._verify(task, ctx, solver),
-                )
+                rewards = await self._verify_then_release(task, ctx, solver=solver)
             finally:
                 if await self._sanitize_for_retention(ctx, solver):
                     await solver.retain(
@@ -3679,71 +3710,8 @@ class ReverificationProtocol(EpisodeProtocol):
                 reason="preserved after artifact capture for reverification",
             )
 
-        verifier: Sandbox | None = None
-
-        async def verify() -> dict[str, float]:
-            nonlocal verifier
-            verifier = await self._provision_verifier(ctx)
-            await ctx.artifacts.restore(verifier)
-            return await self._verify(task, ctx, verifier)
-
-        ctx.verified_rewards = await self._verify_then_release(ctx, verify, lambda: verifier)
+        ctx.verified_rewards = await self._verify_then_release(task, ctx)
         return Verdict.completed(await task.score(ctx), metrics=ctx.metrics)
-
-    async def _from_snapshot(
-        self, task: Task, ctx: EpisodeContext, source: SolverSnapshot
-    ) -> Verdict:
-        # The solver's, as its source episode recorded it.
-        ctx.started_image = ctx.prepared_image
-        ctx.resolved_image = source.resolved_image
-        ctx.resource_allocation = source.allocation
-        ctx.sandbox_identity = self.sandbox_identity
-
-        verifier: Sandbox | None = None
-
-        async def verify() -> dict[str, float]:
-            nonlocal verifier
-            if ctx.spec.verify.environment_mode is VerificationMode.SEPARATE:
-                viewed = await self._read_snapshot(ctx, source)
-                verifier = await self._provision_verifier(
-                    ctx, volumes_from=source.handle if viewed else None
-                )
-                await ctx.artifacts.restore(verifier)
-                await self._prune_views(ctx, verifier, viewed)
-                return await self._verify(task, ctx, verifier)
-            verifier = await self._provision_verifier(ctx, snapshot=source.handle)
-            await _require_snapshot_episode(verifier, ctx.spec.os, source.handle, source.episode_id)
-            ctx.home = verifier.agent_home
-            # The agent's output as the snapshot holds it, before tests/ arrive.
-            await self._capture_solver_evidence(ctx, verifier)
-            return await self._verify(task, ctx, verifier)
-
-        ctx.verified_rewards = await self._verify_then_release(ctx, verify, lambda: verifier)
-        return Verdict.completed(await task.score(ctx), metrics=ctx.metrics)
-
-    async def _read_snapshot(self, ctx: EpisodeContext, source: SolverSnapshot) -> tuple[str, ...]:
-        """Capture, for a separate verifier, what a solver's snapshot holds, from a Sandbox
-        booted from it: the declared artifacts, but for the volumes the verifier mounts views
-        of, which it returns."""
-        # Not the verifier: the RunLock records the one of the verifier's image.
-        reader = await ctx.sandboxes.acquire(self._verifier_request(ctx, snapshot=source.handle))
-        try:
-            await _require_snapshot_episode(reader, ctx.spec.os, source.handle, source.episode_id)
-            ctx.home = reader.agent_home
-            viewed = (
-                reader.volumes
-                if reader.volumes
-                and await ctx.sandboxes.serves_views(
-                    reader,
-                    self._verifier_request(ctx, volumes_from=source.handle),
-                    saved=True,
-                )
-                else ()
-            )
-            await self._capture_solver_evidence(ctx, reader, viewed=viewed)
-        finally:
-            await ctx.sandboxes.release(reader)
-        return viewed
 
 
 def _agent_episode_path(operating_system: OperatingSystem) -> str:
