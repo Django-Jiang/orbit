@@ -118,6 +118,8 @@ status: it has no rewards and records `verification_skipped`.
 
 Orbit rejects a score if the Task's content digest at scoring differs from the one
 recorded at load time. Keep the Task checkout unchanged throughout a Run.
+An ignored Task directory absent from the recorded Git commit is uncommitted, even
+when Git reports a clean working tree. A reader cannot retrieve it from that revision.
 
 `validation_rounds` lists each [validation round](episode-protocol.md#validation-rounds):
 its status, reward, failure, times and the feedback file the agent was shown.
