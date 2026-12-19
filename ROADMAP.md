@@ -1,8 +1,8 @@
 # Orbit roadmap
 
-**Can a lab reproduce an evaluation on its own infrastructure and explain a change
-in score?** That is the test we want Orbit to pass for Agents' Last Exam, the
-OpenRSI Index and private research.
+**Run the same experiment wherever the right machines are available.** A lab
+should be able to put its hardware to work together and still explain what
+each agent had access to and how it earned its score.
 
 These are proposed priorities. The [documentation](docs/README.md) describes what
 ships today.
@@ -31,7 +31,29 @@ memory on each Provider, then compare Providers at matched limits. Report
 infrastructure failures separately from scores across repeated trials. Measure
 setup effort on clean machines before changing the default Linux runtime.
 
-## 2. Run real desktop experiments
+## 2. Make Fleet a shared rollout service
+
+[Fleet already pools individual machines](docs/why-orbit.md#many-trials-across-a-fleet).
+The next test is a lab running a large benchmark overnight while researchers
+submit small experiments to the same pool of workstations, Macs and rented GPUs.
+
+- **Measure useful throughput.** Compare Fleet with splitting the same batch
+  by hand. Track verified episodes per hour, cost per result and the time the
+  slowest 5% of requests spend waiting. Count missing grades and retries separately.
+- **Make placement explainable.** Show why a request waited, which machines met
+  its requirements and how the estimated start time compared with the actual
+  one. Use that evidence to reduce repeated builds and transfers, and measure
+  how quickly a small Run gets its first result during a large one.
+- **Share capacity across sites.** Start with a trusted private network. Test
+  what happens when a site disconnects or drains its machines. Verify which
+  work can be reassigned, which data may leave each site and when resources
+  are reclaimed. A faster placement must still meet the Task's requirements.
+
+Today a [cluster Run](packages/orbit-run/src/orbit/run/providers/cluster/README.md)
+uses one scheduler. A later experiment could let a lab submit through one service
+while Slurm and Kubernetes retain control of their own queues and quotas.
+
+## 3. Run real desktop experiments
 
 **Station** would let an expert use an existing computer or VM when licensed software
 cannot ship in an image. The [Station proposal](https://github.com/AgentsLastExam/orbit/pull/154)
@@ -55,7 +77,7 @@ Try the same spreadsheet edit with a coding agent, a hosted GUI model and a loca
 open-weight model. A reviewer should see what each model saw, which action reached
 the desktop and which file earned the grade, even if the final model call timed out.
 
-## 3. Test whether rollouts improve agents
+## 4. Test whether rollouts improve agents
 
 Keep inference and optimization in existing systems. Orbit's contribution is the
 experiment that tells us whether a change helped.

@@ -1,29 +1,28 @@
 # Orbit
 
-**Agent evaluation and rollout infrastructure for Agents’ Last Exam and the OpenRSI Index.**
+**Turn real work on a computer into a repeatable agent experiment.**
 
-From a terminal task to a desktop workflow or a multi-node GPU experiment, you define
-the working conditions and [what counts as success](docs/why-orbit.md#one-experiment).
-Orbit runs the agent, grades its work and records the evidence behind the score.
+Orbit is the agent evaluation and rollout infrastructure for **Agents’ Last Exam**
+and the **OpenRSI Index**.
 
-[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Coming from Harbor](docs/why-orbit.md#coming-from-harbor) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+Give an agent ten minutes to repair a spreadsheet or three days to improve a model
+across GPU nodes. A Task defines the machine, the rules and
+[how to check the work](docs/why-orbit.md#one-experiment). Orbit prepares an isolated
+workspace, runs the agent, verifies the result and releases the resources. You keep
+the submitted files you specify and the evidence behind the score.
 
-## What happened to the run?
+[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
-An agent spends six hours training a model. It writes a checkpoint, then times out.
-Did it solve the task? Did the machine fail? Should you spend another six hours?
+## One Task, many ways to run it
 
-Orbit keeps **how the attempt ended** separate from **what the submission earned**.
-If the workspace is still usable, the verifier can score the checkpoint. The result
-keeps the timeout and the score. If the machine disappears before grading, the missing
-score stays missing. You decide how that affects the benchmark.
-
-| What you need | What Orbit does |
+| What you need | How Orbit handles it |
 |---|---|
-| Recover a long run | [Reuse completed episodes](docs/specs/trace.md#result-and-run-status), retry eligible failures in fresh Sandboxes, or [move a live agent session](docs/specs/episode-protocol.md#moves) before a scheduled deadline. |
-| Trust the grade | Keep model keys on the Host, control network access by phase, and [grade declared files in a separate Sandbox](docs/specs/security.md). |
-| Study improvement | Give the agent [validation feedback](docs/specs/task-authoring.md#validation) under one time budget. Reserve hidden tests for the final submission. |
-| Audit a comparison | Inspect the [RunLock and traces](docs/specs/trace.md) for the Task revision, image, actual allocation, model calls and grading evidence. |
+| Bring an existing benchmark | Reuse the images and tests of [compatible Harbor Tasks](docs/why-orbit.md#coming-from-harbor). Compare agents through a [shared lifecycle](docs/specs/autonomous-harness.md) and export Harbor ATIF trajectories. |
+| Control what agents can access | Set network rules by phase, keep model keys on the Host and [grade submitted files in a clean Sandbox](docs/specs/security.md). A Provider must enforce the requested network policy or refuse the Task. |
+| Run many trials in parallel | [Fleet](docs/why-orbit.md#many-trials-across-a-fleet) pools Linux servers, cloud VMs and Macs. It matches each Sandbox to a capable machine and weighs queue time against the cost of preparing its image. |
+| Run one large experiment | Use [Slurm or Kubernetes](docs/why-orbit.md#one-experiment-across-jobs) for GPU work. Slurm can give a single agent multiple nodes. |
+| Recover long runs | [Reuse completed episodes](docs/why-orbit.md#when-work-stops) after an interruption. Before a job expires, Orbit can [move files and a compatible agent session](docs/specs/episode-protocol.md#moves) to the next job with the remaining budget. |
+| Check whether an agent improved | Give [validation feedback](docs/specs/task-authoring.md#validation) between turns, then grade the final submission on hidden tests. [Inspect the evidence](docs/why-orbit.md#inspect-a-result) for what ran and what earned credit. |
 
 ## Quickstart
 

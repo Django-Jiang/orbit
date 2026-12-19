@@ -1,17 +1,29 @@
 # Why Orbit
 
-**Could someone else tell whether the agent failed, the grader broke, or the machine
-disappeared?** For a benchmark, the answer changes the leaderboard. For a research
-agent, it changes which experiment to run next.
+**What can an agent accomplish with the tools, time and computing power you give it?**
 
-Orbit is the evaluation and rollout infrastructure for Agents’ Last Exam and the
-OpenRSI Index. A Task specifies the working machine, the problem and the checks.
-An **episode** is one attempt by one agent. A **Run** can contain many episodes.
-A rollout is the recorded interaction that led to an outcome.
+Start with a piece of work someone does on a computer. Fix a failing build. Reconcile
+two spreadsheets. Find a training recipe that beats a baseline on the same GPUs.
+Turn it into an **Orbit Task** by specifying the starting machine, what the agent
+can access and how to measure success.
+
+Orbit powers **Agents’ Last Exam** and the **OpenRSI Index**. For each attempt,
+or **episode**, Orbit provisions an isolated Sandbox, runs the agent, checks its
+work and cleans up. A **Run** groups episodes so you can repeat an experiment
+across agents or machines and inspect the conditions behind each result.
+
+- **Compatibility.** Bring [supported Harbor Tasks](#coming-from-harbor) or build
+  for Linux, Windows or macOS. Change the agent or where it runs without rewriting
+  the grader.
+- **Security.** [Control network access](#who-can-change-the-grade) outside the
+  agent's account. Keep model credentials on the Host and test submitted files
+  away from the agent's workspace.
+- **Efficiency.** Spread parallel rollouts across [a Fleet](#many-trials-across-a-fleet)
+  or give a single agent [multiple GPU nodes and days to work](#one-experiment-across-jobs).
+  The same Task sets the rules wherever the hardware can meet them.
 
 [Follow one experiment](#one-experiment) · [Handle interruptions](#when-work-stops) ·
-[Trust the score](#who-can-change-the-grade) · [Audit the evidence](#inspect-a-result) ·
-[Compare with Harbor](#coming-from-harbor)
+[Inspect a result](#inspect-a-result) · [Compare with Harbor](#coming-from-harbor)
 
 ## One experiment
 
@@ -59,6 +71,48 @@ and [validation tests](../tests/integration/test_validation_rounds.py).
 
 </details>
 
+## Many trials across a Fleet
+
+Suppose a lab has Linux workstations, rented GPU servers and a shelf of Macs.
+[Fleet](guides/fleet.md) lets researchers submit one Run across those machines
+on a private network. Each machine reports what it can actually run. A macOS
+build goes to a Mac, a CUDA experiment to a compatible GPU server. The same
+Providers enforce the Task's network rules locally and on a Fleet.
+
+**An idle machine can be the slower choice.** If it needs to build a large
+image, a busy machine that already has it may be ready sooner. Fleet
+[estimates both times](../packages/orbit-fleet/README.md#placement), revisits
+the choice as capacity changes and gives competing Runs turns in the queue.
+Each machine prepares an image once from its inputs. Commands and files stream
+directly between the Run and the machine, keeping bulk transfers off the scheduler.
+If the Run disappears, [leases](specs/fleet.md#lifecycle) let machines reclaim
+its temporary Sandboxes.
+
+## One experiment across jobs
+
+For an OpenRSI-style experiment, ask an agent to improve a training recipe in
+three days on two GPU nodes. Let it train, inspect validation scores and revise
+its code. Reserve a held-out dataset for the final evaluation. What happens if
+the cluster gives out just twelve hours at a time?
+
+**One episode can span many jobs.** Before the deadline, Orbit saves the files
+and session history. In the next job it [resumes the agent's native session](specs/episode-protocol.md#moves)
+with the remaining budget. This requires a Harness that can resume. Processes
+stop, so the training code must write checkpoints. Queue time between jobs
+doesn't count against the agent's budget. The experiment stays one sample.
+
+On [Slurm](../packages/orbit-run/src/orbit/run/providers/cluster/README.md#slurm-nodes),
+the agent can use several nodes with a shared directory and a private network.
+Orbit applies the Task's egress policy on each node. The site controls isolation
+on the InfiniBand fabric.
+[Kubernetes](../packages/orbit-run/src/orbit/run/providers/cluster/README.md#kubernetes)
+currently runs each job in one Pod on one node.
+
+On both systems the Harness and model Gateway run inside the job, so each agent
+action avoids a round trip to the submission host. Validation can reuse local
+snapshots without uploading the workspace or queuing another job. The tradeoff
+is that the job holds enough resources for its largest stage throughout.
+
 ## When work stops
 
 A research run can lose a machine, reach a scheduler deadline or just need a better
@@ -68,7 +122,7 @@ grader. Each calls for a different action.
 |---|---|---|
 | The launcher stopped after 83 of 100 episodes completed | Repeat the same `orbit run` with the same `--run-id` and runs directory. | With matching inputs and reusable results, 83 count and 17 run. Interrupted work starts again. |
 | The environment failed | Set `--episode-retries N` for eligible failures. The default is zero. | Fresh Sandboxes and sessions, same episode ID and seed. Replaced attempts remain under `attempts/`. A valid zero never buys an extra attempt. |
-| The allocation has a known deadline | On a supported [move](specs/episode-protocol.md#moves), Orbit saves the solver and resumes the native session on another allocation. | Files, session and remaining agent time survive. Processes stop. A training program needs its own checkpoint. Sudden node loss gives no chance to save. |
+| A node disappears without warning | Check the failed attempt and the retry policy. | A [hand-off](#one-experiment-across-jobs) needs advance warning. Orbit loses any work since the last durable save. |
 | A researcher wants a follow-up | Use [`--continue-from`](specs/episode-protocol.md#continuation) with a retained solver or snapshot and compatible Harness. | A new episode links to the earlier one. Restoring native logs alone recovers conversation state only. |
 | A grader needs correction | [Reverify](specs/episode-protocol.md#reverification) compatible retained submissions. | Orbit checks whether agent-visible inputs changed before reusing the work. A changed prompt or changed validation requires a new attempt. |
 
@@ -128,8 +182,10 @@ describes its extra kernel boundary. The actual configuration and deployment sti
 
 ## Inspect a result
 
-Start with the [Quickstart](../README.md#quickstart). The idle agent shows what a real
-zero looks like. From the checkout, inspect its episode with `jq`.
+**How the attempt ended and what it earned are separate facts.** An agent that
+times out after saving a model can still earn credit if the grader can read the
+checkpoint. If the machine disappears before grading, the score stays missing.
+In the [Quickstart](../README.md#quickstart), inspect the idle agent's actual zero.
 
 ```bash
 jq '{status, rewards, failure, verification_skipped, scored_round}' runs/empty/*/result.json
@@ -190,6 +246,17 @@ Keep raw logs and submitted artifacts private until reviewed for sensitive infor
 
 ## Coming from Harbor
 
+**Task compatibility.** Orbit reads a [subset of Harbor Tasks](specs/task-authoring.md#harbor-compatibility)
+directly, including `task.toml`, Docker image references, health checks and
+[`reward.txt` scores](../tests/integration/test_harbor_fields.py). Multi-step Tasks,
+Compose sidecars and TPU selection need redesign. Check defaults such as time
+limits and network access before comparing scores.
+
+**Trajectory compatibility.** Orbit exports [Harbor ATIF v1.8](specs/trace.md#atif-trajectory).
+The [compatibility tests](../tests/conformance/test_harbor_atif.py) compare the pinned
+schema with Harbor's and run its validator on a trajectory with tools, images,
+audio, a subagent and a continuation.
+
 Keep [Harbor](https://github.com/harbor-framework/harbor/tree/b8879c5f53d6e50c594dfed252541cb615213876)
 when you need the official Terminal-Bench 2.0 harness, its dataset registry, or an
 existing adapter that already meets your requirements. Harbor supports
@@ -208,10 +275,3 @@ Try a single representative Task before moving a suite.
 | Check scoring | Run a reference answer, an empty answer and a plausible wrong answer. Compare raw checks and rewards. Explain every difference. |
 | Interrupt a batch | Record which attempts are reused, which are retried and what evidence is left after a failure. Measure wasted compute. |
 | Decide | Compare engineering changes, compute cost, time to a verified result and the evidence needed to audit it. Keep the existing runner where the migration buys little. |
-
-Orbit reads a [subset of Harbor Tasks](specs/task-authoring.md#harbor-compatibility).
-Multi-step Tasks, Compose sidecars and TPU selection need redesign. A successful parse
-alone does not establish equivalent semantics. Orbit exports
-[Harbor ATIF v1.8 trajectories](specs/trace.md#atif-trajectory), checked against a
-[pinned schema](../tests/conformance/test_harbor_atif.py). This comparison makes no
-performance or leaderboard-equivalence claim.
