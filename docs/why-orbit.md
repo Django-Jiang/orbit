@@ -18,9 +18,9 @@ across agents or machines and inspect the conditions behind each result.
 - **Security.** [Control network access](#who-can-change-the-grade) outside the
   agent's account. Keep model credentials on the Host and test submitted files
   away from the agent's workspace.
-- **Efficiency.** Spread parallel rollouts across [a Fleet](#many-trials-across-a-fleet)
-  or give a single agent [multiple GPU nodes and days to work](#one-experiment-across-jobs).
-  The same Task sets the rules wherever the hardware can meet them.
+- **Efficiency.** [Run episodes in parallel](#parallel-rollouts) on local or
+  cluster hardware. Give one agent [multiple GPU nodes and days to work](#one-experiment-across-jobs)
+  even when the scheduler grants only a few hours at a time.
 
 [Follow one experiment](#one-experiment) · [Handle interruptions](#when-work-stops) ·
 [Inspect a result](#inspect-a-result) · [Compare with Harbor](#coming-from-harbor)
@@ -71,29 +71,26 @@ and [validation tests](../tests/integration/test_validation_rounds.py).
 
 </details>
 
-## Many trials across a Fleet
+## Parallel rollouts
 
-Suppose a lab has Linux workstations, rented GPU servers and a shelf of Macs.
-[Fleet](guides/fleet.md) lets researchers submit one Run across those machines
-on a private network. Each machine reports what it can actually run. A macOS
-build goes to a Mac, a CUDA experiment to a compatible GPU server. The same
-Providers enforce the Task's network rules locally and on a Fleet.
-
-**An idle machine can be the slower choice.** If it needs to build a large
-image, a busy machine that already has it may be ready sooner. Fleet
-[estimates both times](../packages/orbit-fleet/README.md#placement), revisits
-the choice as capacity changes and gives competing Runs turns in the queue.
-Each machine prepares an image once from its inputs. Commands and files stream
-directly between the Run and the machine, keeping bulk transfers off the scheduler.
-If the Run disappears, [leases](specs/fleet.md#lifecycle) let machines reclaim
-its temporary Sandboxes.
+Use `--episodes` to choose how many times to run each Task and `--concurrency`
+to limit how many episodes run at once. The same controls work on a single
+machine and on a [cluster](../packages/orbit-run/src/orbit/run/providers/cluster/README.md).
+Each episode gets its own Sandbox and result. For a mix of machines on a
+private network, [Fleet](guides/fleet.md) can place each Sandbox on a compatible
+machine, taking available capacity and cached images into account.
 
 ## One experiment across jobs
 
-For an OpenRSI-style experiment, ask an agent to improve a training recipe in
-three days on two GPU nodes. Let it train, inspect validation scores and revise
-its code. Reserve a held-out dataset for the final evaluation. What happens if
-the cluster gives out just twelve hours at a time?
+**Recursive self-improvement (RSI).** Give an agent three days on two GPU
+nodes to beat a baseline training recipe. The best recipe may be unknown,
+but each candidate can be measured. After each submission, Orbit can run
+[validation](specs/task-authoring.md#validation) in a separate Sandbox and
+return the score and feedback to the same agent session. The agent revises
+its code under the original budget. Use a held-out dataset for final grading
+to see whether the gains carry over.
+
+What happens if the cluster grants just twelve hours at a time?
 
 **One episode can span many jobs.** Before the deadline, Orbit saves the files
 and session history. In the next job it [resumes the agent's native session](specs/episode-protocol.md#moves)

@@ -1,28 +1,40 @@
 # Orbit
 
-**Turn real work on a computer into a repeatable agent experiment.**
+**Give agents real work. Verify what they achieve.**
 
 Orbit is the agent evaluation and rollout infrastructure for **Agents’ Last Exam**
 and the **OpenRSI Index**.
 
-Give an agent ten minutes to repair a spreadsheet or three days to improve a model
-across GPU nodes. A Task defines the machine, the rules and
-[how to check the work](docs/why-orbit.md#one-experiment). Orbit prepares an isolated
-workspace, runs the agent, verifies the result and releases the resources. You keep
-the submitted files you specify and the evidence behind the score.
+Ask an agent to repair a spreadsheet or find a better way to train a model.
+An Orbit Task describes the computer the agent starts with, what it may access and
+[how to measure success](docs/why-orbit.md#one-experiment). Orbit prepares the
+Sandbox, runs the agent, checks its work and releases the resources.
 
-[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Why Orbit](docs/why-orbit.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
+[Quickstart](#quickstart) · [Set up a machine](docs/guides/setup.md) · [Researcher's guide](docs/why-orbit.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
-## One Task, many ways to run it
+## Why Orbit?
 
-| What you need | How Orbit handles it |
-|---|---|
-| Bring an existing benchmark | Reuse the images and tests of [compatible Harbor Tasks](docs/why-orbit.md#coming-from-harbor). Compare agents through a [shared lifecycle](docs/specs/autonomous-harness.md) and export Harbor ATIF trajectories. |
-| Control what agents can access | Set network rules by phase, keep model keys on the Host and [grade submitted files in a clean Sandbox](docs/specs/security.md). A Provider must enforce the requested network policy or refuse the Task. |
-| Run many trials in parallel | [Fleet](docs/why-orbit.md#many-trials-across-a-fleet) pools Linux servers, cloud VMs and Macs. It matches each Sandbox to a capable machine and weighs queue time against the cost of preparing its image. |
-| Run one large experiment | Use [Slurm or Kubernetes](docs/why-orbit.md#one-experiment-across-jobs) for GPU work. Slurm can give a single agent multiple nodes. |
-| Recover long runs | [Reuse completed episodes](docs/why-orbit.md#when-work-stops) after an interruption. Before a job expires, Orbit can [move files and a compatible agent session](docs/specs/episode-protocol.md#moves) to the next job with the remaining budget. |
-| Check whether an agent improved | Give [validation feedback](docs/specs/task-authoring.md#validation) between turns, then grade the final submission on hidden tests. [Inspect the evidence](docs/why-orbit.md#inspect-a-result) for what ran and what earned credit. |
+**Compare agents on equal terms.** Run a Linux, Windows or macOS Task with
+different [agent harnesses](packages/orbit-run/src/orbit/run/harnesses/README.md).
+Each result [records](docs/why-orbit.md#inspect-a-result) the image, actual
+resources, model calls and grading evidence so you can see what changed.
+
+**Protect the evaluation.** Orbit enforces [network access](docs/specs/security.md)
+outside the agent's control and keeps model keys on the Host. Test your grader
+against known answers, then [grade submitted files in a clean Sandbox](docs/why-orbit.md#who-can-change-the-grade).
+
+**Run many trials in parallel or one experiment for days.** Run batches on one
+machine, Slurm or Kubernetes. On Slurm, a single agent can use multiple GPU nodes.
+[Resume interrupted batches](docs/why-orbit.md#when-work-stops) or carry a compatible
+agent session [across scheduled job deadlines](docs/why-orbit.md#one-experiment-across-jobs).
+
+**Study recursive self-improvement (RSI).** How much faster can an agent make a
+GPU kernel without changing its output? Use [validation rounds](docs/specs/episode-protocol.md#validation-rounds)
+to give it timing and correctness feedback as it revises its code under one time
+budget. Reserve unseen inputs for the final test.
+
+**Coming from Harbor?** [Check Task compatibility](docs/why-orbit.md#coming-from-harbor)
+to see which images and tests you can reuse. Orbit also exports Harbor ATIF trajectories.
 
 ## Quickstart
 
@@ -48,8 +60,11 @@ does nothing and earns **0**. Both episodes complete. Repeat the first run comma
 unchanged and Orbit prints `skip` for the completed episode.
 
 In the printed episode directory, read `result.json` for status and rewards,
-`verification.json` for the check, and `lock.json` for what ran. Expect a
-`not reportable` warning because the example is uncommitted. Use a fetchable,
+`verification.json` for the check, and `lock.json` for what ran. Compare
+`sandbox.network` and `verification.network` in the lock. This example blocks
+direct internet access during the agent turn and allows it during grading.
+
+Expect a `not reportable` warning because the example is uncommitted. Use a fetchable,
 versioned Task and `--require-reportable` for a
 [research run](docs/why-orbit.md#inspect-a-result).
 

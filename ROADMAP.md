@@ -33,7 +33,7 @@ setup effort on clean machines before changing the default Linux runtime.
 
 ## 2. Make Fleet a shared rollout service
 
-[Fleet already pools individual machines](docs/why-orbit.md#many-trials-across-a-fleet).
+[Fleet already pools individual machines](docs/guides/fleet.md).
 The next test is a lab running a large benchmark overnight while researchers
 submit small experiments to the same pool of workstations, Macs and rented GPUs.
 
